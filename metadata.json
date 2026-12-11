@@ -1,0 +1,6 @@
+{
+  "name": "দৈনিক দিগন্ত — ডাইনামিক নিউজ পোর্টাল",
+  "description": "সম্পূর্ণ ডাইনামিক বাংলা অনলাইন নিউজ পোর্টাল ও বার্তাকক্ষ।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
