@@ -14,7 +14,7 @@ interface HeaderProps {
   bookmarkCount: number;
   isDark: boolean;
   onToggleTheme: () => void;
-  onOpenNewsroom: (initialTab?: 'publish' | 'manage' | 'bookmarks') => void;
+  onOpenNewsroom: (initialTab?: 'publish' | 'manage' | 'sections' | 'bookmarks') => void;
 }
 
 const TOP_NAV_CATEGORIES: Array<{ label: string; value: NewsCategory | 'সবগুলো' }> = [
@@ -134,9 +134,9 @@ export function Header({
             </div>
           </div>
 
-          {/* Search, Sort, Saved & Theme Controls */}
+          {/* Search, Sort, Saved, Sections & Theme Controls */}
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-            <div className="relative flex-1 sm:w-56">
+            <div className="relative flex-1 sm:w-52">
               <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
@@ -168,6 +168,14 @@ export function Header({
               <option value="most_read">সর্বাধিক পঠিত</option>
               <option value="most_liked">সর্বাধিক পছন্দ</option>
             </select>
+
+            <button
+              type="button"
+              onClick={() => onOpenNewsroom('sections')}
+              className="px-3 py-1.5 text-xs font-medium rounded-md border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1A1816] text-stone-700 dark:text-stone-200 hover:border-stone-300 dark:hover:border-stone-700 whitespace-nowrap shrink-0"
+            >
+              সেকশন সাজান
+            </button>
 
             <button
               type="button"

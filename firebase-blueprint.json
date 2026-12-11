@@ -285,6 +285,28 @@
         }
       },
       "required": ["seededBy", "seededAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Admin-controlled homepage section ordering and visibility configuration.",
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "description": "Ordered list of homepage editorial sections with enabled flags."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["sections", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -311,6 +333,10 @@
     "/meta/{docId}": {
       "schema": { "$ref": "#/entities/SeedSentinel" },
       "description": "System metadata such as inaugural seed sentinel."
+    },
+    "/siteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Homepage section order and on/off toggle configuration managed by admin."
     }
   }
 }

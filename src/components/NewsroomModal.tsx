@@ -15,12 +15,15 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  ArrowDown,
+  ArrowUp,
   BookmarkCheck,
   Database,
   Edit3,
   LogIn,
   LogOut,
   Plus,
+  RotateCcw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -39,6 +42,7 @@ import {
   type Article,
   type ArticleStatus,
   type BookmarkRecord,
+  type HomepageSectionConfig,
   type NewsCategory,
 } from '../types/news';
 import {
@@ -48,12 +52,18 @@ import {
   toBengaliDigits,
 } from '../utils/bengali';
 
+export type NewsroomTab = 'publish' | 'manage' | 'sections' | 'bookmarks';
+
 interface NewsroomModalProps {
-  initialTab: 'publish' | 'manage' | 'bookmarks';
+  initialTab: NewsroomTab;
   editingArticle: Article | null;
   user: User | null;
   bookmarks: BookmarkRecord[];
   allPublishedArticles: Article[];
+  sectionsConfig: HomepageSectionConfig[];
+  savingSections: boolean;
+  onUpdateSections: (next: HomepageSectionConfig[]) => Promise<void>;
+  onResetSections: () => Promise<void>;
   onOpenArticleById: (articleId: string) => void;
   onRemoveBookmark: (articleId: string) => Promise<void>;
   onClose: () => void;
@@ -65,11 +75,15 @@ export function NewsroomModal({
   user,
   bookmarks,
   allPublishedArticles,
+  sectionsConfig,
+  savingSections,
+  onUpdateSections,
+  onResetSections,
   onOpenArticleById,
   onRemoveBookmark,
   onClose,
 }: NewsroomModalProps) {
-  const [activeTab, setActiveTab] = useState<'publish' | 'manage' | 'bookmarks'>(initialTab);
+  const [activeTab, setActiveTab] = useState<NewsroomTab>(initialTab);
 
   // Form states
   const [editingId, setEditingId] = useState<string | null>(editingArticle?.id ?? null);
@@ -95,6 +109,11 @@ export function NewsroomModal({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
+
+  // Section inline title editing
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
+  const [sectionTitleDraft, setSectionTitleDraft] = useState('');
+  const [sectionFeedback, setSectionFeedback] = useState('');
 
   // Manage list
   const [myArticles, setMyArticles] = useState<Article[]>([]);
@@ -227,7 +246,7 @@ export function NewsroomModal({
       });
       await batch.commit();
       setIsSeeded(true);
-      setFormSuccess('প্রাথমিক ৬টি সংবাদ সফলভাবে ডাটাবেসে যুক্ত হয়েছে।');
+      setFormSuccess(`প্রাথমিক ${toBengaliDigits(INAUGURAL_ARTICLES.length)}টি সংবাদ সফলভাবে ডাটাবেসে যুক্ত হয়েছে।`);
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'articles');
     } finally {
@@ -347,12 +366,58 @@ export function NewsroomModal({
     }
   };
 
+  const handleMoveSection = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= sectionsConfig.length) return;
+    const next = [...sectionsConfig];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    setSectionFeedback('');
+    await onUpdateSections(next);
+    setSectionFeedback(
+      isAdmin
+        ? 'সেকশনের ক্রম ডাটাবেসে সংরক্ষিত হয়েছে।'
+        : 'লোকাল প্রিভিউতে সেকশনের ক্রম পরিবর্তিত হয়েছে।'
+    );
+  };
+
+  const handleToggleSection = async (index: number) => {
+    const next = sectionsConfig.map((sec, idx) =>
+      idx === index ? { ...sec, enabled: !sec.enabled } : sec
+    );
+    setSectionFeedback('');
+    await onUpdateSections(next);
+    setSectionFeedback(
+      isAdmin
+        ? 'সেকশনের দৃশ্যমানতা ডাটাবেসে সংরক্ষিত হয়েছে।'
+        : 'লোকাল প্রিভিউতে সেকশনের অবস্থা পরিবর্তিত হয়েছে।'
+    );
+  };
+
+  const handleSaveSectionTitle = async (index: number) => {
+    const cleaned = clampString(sectionTitleDraft, 100);
+    if (!cleaned) return;
+    const next = sectionsConfig.map((sec, idx) =>
+      idx === index ? { ...sec, title: cleaned } : sec
+    );
+    setEditingSectionId(null);
+    setSectionTitleDraft('');
+    await onUpdateSections(next);
+    setSectionFeedback(
+      isAdmin
+        ? 'সেকশনের শিরোনাম ডাটাবেসে সংরক্ষিত হয়েছে।'
+        : 'লোকাল প্রিভিউতে সেকশনের শিরোনাম পরিবর্তিত হয়েছে।'
+    );
+  };
+
+  const enabledSectionsCount = sectionsConfig.filter((s) => s.enabled).length;
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-0 sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="বার্তাকক্ষ ও সংরক্ষিত তালিকা"
+      aria-label="বার্তাকক্ষ, সেকশন ব্যবস্থাপনা ও সংরক্ষিত তালিকা"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -362,10 +427,12 @@ export function NewsroomModal({
         <div className="px-5 sm:px-8 py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-4 shrink-0">
           <div>
             <h2 className="text-xl font-bold font-editorial text-[#1C1917] dark:text-[#F5F2EB]">
-              ডিজিটাল বার্তাকক্ষ
+              ডিজিটাল বার্তাকক্ষ ও অ্যাডমিন প্যানেল
             </h2>
             <p className="text-xs text-stone-500 dark:text-stone-400">
-              {user ? `${user.displayName || user.email} · ${isAdmin ? 'প্রধান সম্পাদক' : 'প্রতিবেদক'}` : 'অতিথি পাঠক মোড'}
+              {user
+                ? `${user.displayName || user.email} · ${isAdmin ? 'প্রধান সম্পাদক (Admin)' : 'প্রতিবেদক'}`
+                : 'অতিথি পাঠক মোড'}
             </p>
           </div>
 
@@ -426,6 +493,17 @@ export function NewsroomModal({
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('sections')}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors tabular-nums ${
+              activeTab === 'sections'
+                ? 'bg-[#1C1917] text-white dark:bg-[#F5F2EB] dark:text-[#11100F]'
+                : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/70 dark:hover:bg-stone-800'
+            }`}
+          >
+            সেকশন ব্যবস্থাপনা ({toBengaliDigits(enabledSectionsCount)}/{toBengaliDigits(sectionsConfig.length)})
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('bookmarks')}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors tabular-nums ${
               activeTab === 'bookmarks'
@@ -463,7 +541,7 @@ export function NewsroomModal({
                   {isAdmin && !isSeeded && (
                     <div className="p-4 rounded-md border border-stone-300 dark:border-stone-700 bg-[#F3EFE7] dark:bg-[#1E1C19] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="text-xs text-stone-700 dark:text-stone-300">
-                        ডাটাবেসে প্রাথমিক ৬টি নমুনা সংবাদ এখনো সংরক্ষণ করা হয়নি।
+                        ডাটাবেসে প্রাথমিক {toBengaliDigits(INAUGURAL_ARTICLES.length)}টি নমুনা সংবাদ এখনো সংরক্ষণ করা হয়নি।
                       </div>
                       <button
                         type="button"
@@ -472,7 +550,11 @@ export function NewsroomModal({
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-[#1C1917] text-white dark:bg-[#F5F2EB] dark:text-[#11100F] hover:opacity-90 whitespace-nowrap shrink-0"
                       >
                         <Database className="w-3.5 h-3.5" />
-                        <span>{seeding ? 'সংরক্ষণ হচ্ছে...' : 'প্রাথমিক ৬টি সংবাদ ডাটাবেসে যুক্ত করুন'}</span>
+                        <span>
+                          {seeding
+                            ? 'সংরক্ষণ হচ্ছে...'
+                            : `প্রাথমিক ${toBengaliDigits(INAUGURAL_ARTICLES.length)}টি সংবাদ ডাটাবেসে যুক্ত করুন`}
+                        </span>
                       </button>
                     </div>
                   )}
@@ -793,6 +875,167 @@ export function NewsroomModal({
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {activeTab === 'sections' && (
+            <div className="max-w-3xl mx-auto space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-stone-200 dark:border-stone-800">
+                <div className="space-y-1">
+                  <h3 className="text-lg font-bold font-editorial text-[#1C1917] dark:text-[#F5F2EB]">
+                    প্রচ্ছদের সেকশন সাজানো ও চালু/বন্ধ নিয়ন্ত্রণ
+                  </h3>
+                  <p className="text-xs text-stone-600 dark:text-stone-400">
+                    {isAdmin
+                      ? 'প্রধান সম্পাদক হিসেবে আপনার প্রতিটি পরিবর্তন সরাসরি ডাটাবেসে সংরক্ষিত হয়ে সকল পাঠকের জন্য প্রদর্শিত হবে।'
+                      : 'তীর চিহ্নে ক্লিক করে সেকশন উপরে-নিচে নিন এবং সুইচ দিয়ে চালু বা বন্ধ করুন। স্থায়ীভাবে সবার জন্য সংরক্ষণ করতে অ্যাডমিন অ্যাকাউন্টে লগইন করুন।'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={savingSections}
+                  onClick={async () => {
+                    await onResetSections();
+                    setSectionFeedback('ডিফল্ট সেকশন ক্রম ফিরিয়ে আনা হয়েছে।');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1A1816] text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>ডিফল্ট ক্রম</span>
+                </button>
+              </div>
+
+              {!isAdmin && !user && (
+                <div className="p-4 rounded-md border border-stone-200 dark:border-stone-800 bg-[#F3EFE7] dark:bg-[#1A1816] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <span className="text-xs text-stone-700 dark:text-stone-300">
+                    বর্তমানে লোকাল প্রিভিউ মোড সক্রিয় রয়েছে। ডাটাবেসে স্থায়ী করতে অ্যাডমিন গুগল অ্যাকাউন্টে লগইন করুন।
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void signInWithGoogle()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-[#991B1B] text-white dark:bg-[#EA580C] hover:opacity-90 whitespace-nowrap shrink-0"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>অ্যাডমিন লগইন</span>
+                  </button>
+                </div>
+              )}
+
+              {sectionFeedback && (
+                <div className="p-3 text-xs rounded-md border border-emerald-700/30 bg-emerald-700/10 text-emerald-800 dark:text-emerald-300">
+                  {sectionFeedback}
+                </div>
+              )}
+
+              <div className="divide-y divide-stone-200 dark:divide-stone-800 border border-stone-200 dark:border-stone-800 rounded-lg bg-white dark:bg-[#1A1816]">
+                {sectionsConfig.map((section, idx) => {
+                  const isEditingThis = editingSectionId === section.id;
+                  return (
+                    <div
+                      key={section.id}
+                      className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-opacity ${
+                        section.enabled ? 'opacity-100' : 'opacity-65'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                        <span className="font-mono-num text-sm font-semibold text-stone-400 dark:text-stone-500 tabular-nums pt-0.5 shrink-0">
+                          {toBengaliDigits(String(idx + 1).padStart(2, '0'))}
+                        </span>
+
+                        <div className="space-y-1 min-w-0 flex-1">
+                          {isEditingThis ? (
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                maxLength={100}
+                                value={sectionTitleDraft}
+                                onChange={(e) => setSectionTitleDraft(e.target.value)}
+                                className="px-2.5 py-1 text-sm rounded border border-stone-300 dark:border-stone-700 bg-[#FBF9F5] dark:bg-[#141210] w-full max-w-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveSectionTitle(idx)}
+                                className="px-3 py-1 text-xs font-medium rounded bg-[#1C1917] text-white dark:bg-[#F5F2EB] dark:text-[#11100F] whitespace-nowrap"
+                              >
+                                সংরক্ষণ
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingSectionId(null)}
+                                className="px-2.5 py-1 text-xs rounded border border-stone-200 dark:border-stone-700 whitespace-nowrap"
+                              >
+                                বাতিল
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <span className="font-editorial font-semibold text-base text-[#1C1917] dark:text-[#F5F2EB]">
+                                {section.title}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingSectionId(section.id);
+                                  setSectionTitleDraft(section.title);
+                                }}
+                                aria-label={`${section.title} শিরোনাম পরিবর্তন করুন`}
+                                className="p-1 text-stone-400 hover:text-[#1C1917] dark:hover:text-white transition-colors"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                          <p className="text-xs text-stone-500 dark:text-stone-400">
+                            {section.subtitle}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Reorder Up/Down + On/Off Toggle Controls */}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="inline-flex items-center rounded-md border border-stone-200 dark:border-stone-700 overflow-hidden">
+                          <button
+                            type="button"
+                            disabled={idx === 0 || savingSections}
+                            onClick={() => void handleMoveSection(idx, -1)}
+                            aria-label={`${section.title} উপরে নিন`}
+                            title="উপরে নিন"
+                            className="p-2 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-30 disabled:pointer-events-none border-r border-stone-200 dark:border-stone-700"
+                          >
+                            <ArrowUp className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === sectionsConfig.length - 1 || savingSections}
+                            onClick={() => void handleMoveSection(idx, 1)}
+                            aria-label={`${section.title} নিচে নিন`}
+                            title="নিচে নিন"
+                            className="p-2 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-30 disabled:pointer-events-none"
+                          >
+                            <ArrowDown className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={section.enabled}
+                          disabled={savingSections}
+                          onClick={() => void handleToggleSection(idx)}
+                          className={`inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap min-w-[76px] justify-center ${
+                            section.enabled
+                              ? 'border-[#1C1917] bg-[#1C1917] text-white dark:border-[#F5F2EB] dark:bg-[#F5F2EB] dark:text-[#11100F]'
+                              : 'border-stone-300 dark:border-stone-700 bg-transparent text-stone-500 dark:text-stone-400'
+                          }`}
+                        >
+                          <span>{section.enabled ? 'চালু' : 'বন্ধ'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

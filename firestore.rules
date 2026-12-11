@@ -275,7 +275,7 @@ service cloud.firestore {
 
       match /bookmarks/{articleId} {
         allow get: if isValidId(userId) && isValidId(articleId) && isOwner(userId);
-        allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId);
 
         allow create: if isVerifiedUser()
           && isValidId(userId)
@@ -295,6 +295,23 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['sections', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['sections', 'updatedBy', 'updatedAt'])
+        && data.sections is list
+        && data.sections.size() >= 1
+        && data.sections.size() <= 20
+        && data.sections[0] is map
+        && data.sections[0].keys().hasAll(['id', 'title', 'subtitle', 'enabled'])
+        && data.sections[0].keys().hasOnly(['id', 'title', 'subtitle', 'enabled'])
+        && data.sections[0].id is string && data.sections[0].id.size() >= 1 && data.sections[0].id.size() <= 64
+        && data.sections[0].title is string && data.sections[0].title.size() >= 1 && data.sections[0].title.size() <= 100
+        && data.sections[0].subtitle is string && data.sections[0].subtitle.size() <= 200
+        && data.sections[0].enabled is bool
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     // Metadata Sentinel Collection (One-time seeding guard)
     match /meta/{docId} {
       allow get: if isValidId(docId);
@@ -304,6 +321,16 @@ service cloud.firestore {
         && incoming().keys().hasOnly(['seededBy', 'seededAt'])
         && incoming().seededBy == request.auth.uid
         && incoming().seededAt == request.time;
+    }
+
+    // Site Layout & Section Config (Public read, Admin write)
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && isValidSiteConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
     }
   }
 }
